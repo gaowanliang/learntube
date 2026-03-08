@@ -9,6 +9,7 @@ import '../../../core/utils/responsive.dart';
 import '../../../services/vocabulary_service.dart';
 import '../../../services/ai_service.dart';
 import '../../../services/cache_service.dart';
+import '../../widgets/ai_response_display.dart';
 
 class VocabularyDetailScreen extends StatefulWidget {
   final Vocabulary vocabulary;
@@ -25,7 +26,6 @@ class _VocabularyDetailScreenState extends State<VocabularyDetailScreen> {
   bool _playerInitialized = false;
   bool _isAnalyzing = false;
   String? _aiAnalysis;
-  String _thinking = '';
 
   @override
   void initState() {
@@ -99,7 +99,6 @@ class _VocabularyDetailScreenState extends State<VocabularyDetailScreen> {
     setState(() {
       _isAnalyzing = true;
       _aiAnalysis = '';
-      _thinking = '';
     });
 
     try {
@@ -116,10 +115,9 @@ class _VocabularyDetailScreenState extends State<VocabularyDetailScreen> {
       await for (final chunk in stream) {
         if (!mounted) return;
         setState(() {
-          if (chunk.reasoningContent != null)
-            _thinking += chunk.reasoningContent!;
-          if (chunk.content != null)
+          if (chunk.content != null) {
             _aiAnalysis = (_aiAnalysis ?? '') + chunk.content!;
+          }
         });
       }
 
@@ -353,51 +351,7 @@ class _VocabularyDetailScreenState extends State<VocabularyDetailScreen> {
                     ),
                   ),
                 ),
-              if (_thinking.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest
-                        .withOpacity(0.5),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.psychology,
-                              size: 16,
-                              color: Theme.of(context).colorScheme.tertiary),
-                          const SizedBox(width: 8),
-                          Text('思考过程',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall
-                                  ?.copyWith(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .tertiary)),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        _thinking,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                              fontFamily: 'monospace',
-                            ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              if (hasContent) ...[
+              if (hasContent || _isAnalyzing) ...[
                 const SizedBox(height: 24),
                 Row(
                   children: [
@@ -433,25 +387,10 @@ class _VocabularyDetailScreenState extends State<VocabularyDetailScreen> {
                       ),
                     ],
                   ),
-                  child: MarkdownBody(
-                    data: displayContent!,
-                    selectable: true,
-                    styleSheet:
-                        MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-                      p: Theme.of(context)
-                          .textTheme
-                          .bodyMedium
-                          ?.copyWith(height: 1.6),
-                      h1: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: Theme.of(context).colorScheme.primary),
-                      h2: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          color: Theme.of(context).colorScheme.secondary),
-                      strong: const TextStyle(fontWeight: FontWeight.bold),
-                      listBullet:
-                          TextStyle(color: Theme.of(context).colorScheme.primary),
-                    ),
+                  child: AiResponseDisplay(
+                    content: displayContent ?? '',
+                    isThinking: _isAnalyzing && (displayContent == null || displayContent.isEmpty),
+                    placeHolderText: 'AI 正在解析...',
                   ),
                 ),
               ],

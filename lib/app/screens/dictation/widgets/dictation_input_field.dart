@@ -5,12 +5,14 @@ class DictationInputField extends StatelessWidget {
   final TextEditingController controller;
   final bool isEnabled;
   final VoidCallback? onSubmitted;
+  final String? hintText;
 
   const DictationInputField({
     super.key,
     required this.controller,
     required this.isEnabled,
     this.onSubmitted,
+    this.hintText,
   });
 
   Future<void> _pasteFromClipboard() async {
@@ -18,8 +20,7 @@ class DictationInputField extends StatelessWidget {
     if (data?.text != null) {
       final text = data!.text!;
       final selection = controller.selection;
-      
-      // Insert at cursor or append
+
       if (selection.isValid && selection.start >= 0) {
         final newText = controller.text.replaceRange(
           selection.start,
@@ -43,17 +44,15 @@ class DictationInputField extends StatelessWidget {
     return TextField(
       controller: controller,
       enabled: isEnabled,
-      maxLines: 4, 
+      maxLines: 4,
       minLines: 2,
       textInputAction: TextInputAction.done,
       onSubmitted: (_) => onSubmitted?.call(),
       decoration: InputDecoration(
-        hintText: '在这里输入听到的内容...',
+        hintText: hintText ?? '在这里输入听到的内容...',
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(
-            color: Theme.of(context).colorScheme.outline,
-          ),
+          borderSide: BorderSide(color: Theme.of(context).colorScheme.outline),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),

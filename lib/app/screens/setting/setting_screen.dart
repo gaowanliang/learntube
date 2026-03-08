@@ -31,6 +31,8 @@ class _SettingScreenState extends ConsumerState<SettingScreen> {
       Uri.parse('https://build.nvidia.com/settings/api-keys');
   static final Uri _qqGroupUri = Uri.parse('https://qm.qq.com/q/1px181F4kw');
 
+  bool _enableThinking = true;
+
   @override
   void initState() {
     super.initState();
@@ -46,12 +48,21 @@ class _SettingScreenState extends ConsumerState<SettingScreen> {
   Future<void> _loadSettings() async {
     final key = await AIService().getApiKey();
     final model = await AIService().getModel();
+    final thinking = await AIService().isThinkingEnabled();
     if (mounted) {
       setState(() {
         if (key != null) _apiKeyController.text = key;
         _currentModel = model;
+        _enableThinking = thinking;
       });
     }
+  }
+
+  Future<void> _saveThinkingSetting(bool value) async {
+    await AIService().setThinkingEnabled(value);
+    setState(() {
+      _enableThinking = value;
+    });
   }
 
   Future<void> _saveApiKey() async {
@@ -260,6 +271,144 @@ class _SettingScreenState extends ConsumerState<SettingScreen> {
     }
   }
 
+  String _getModelDisplayName(String id) {
+    try {
+      final model = AIService.allModels.firstWhere((m) => m.id == id);
+      return '${model.company} - ${model.name}';
+    } catch (_) {
+      return id;
+    }
+  }
+
+  void _showModelSelectionSheet() {
+    final grouped = <String, List<AIModel>>{};
+    for (var model in AIService.allModels) {
+      grouped.putIfAbsent(model.company, () => []).add(model);
+    }
+
+    showModalBottomSheet(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (context) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          minChildSize: 0.4,
+          maxChildSize: 0.9,
+          builder: (context, scrollController) {
+            return ListView(
+              controller: scrollController,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              children: [
+                Text(
+                  "选择 AI 模型",
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 16),
+                ...grouped.entries.map((entry) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 8,
+                          horizontal: 8,
+                        ),
+                        child: Text(
+                          entry.key,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.primary,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                      Card(
+                        elevation: 0,
+                        color:
+                            Theme.of(context).colorScheme.surfaceContainerLow,
+                        margin: const EdgeInsets.only(bottom: 16),
+                        clipBehavior: Clip.antiAlias,
+                        child: Column(
+                          children:
+                              entry.value.map((model) {
+                                return RadioListTile<String>(
+                                  value: model.id,
+                                  groupValue: _currentModel,
+                                  onChanged: (val) async {
+                                    if (val != null) {
+                                      Navigator.pop(context);
+                                      await AIService().setModel(val);
+                                      setState(() {
+                                        _currentModel = val;
+                                      });
+                                    }
+                                  },
+                                  title: Row(
+                                    children: [
+                                      Flexible(child: Text(model.name)),
+                                      if (model.thinkingCapability !=
+                                          ThinkingCapability.none) ...[
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: model.thinkingCapability ==
+                                                    ThinkingCapability.native
+                                                ? Theme.of(context)
+                                                    .colorScheme
+                                                    .secondaryContainer
+                                                : Theme.of(context)
+                                                    .colorScheme
+                                                    .tertiaryContainer,
+                                            borderRadius: BorderRadius.circular(
+                                              4,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            model.thinkingCapability ==
+                                                    ThinkingCapability.native
+                                                ? "Native Thinking"
+                                                : "Support Thinking",
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.bold,
+                                              color: model.thinkingCapability ==
+                                                      ThinkingCapability.native
+                                                  ? Theme.of(context)
+                                                      .colorScheme
+                                                      .onSecondaryContainer
+                                                  : Theme.of(context)
+                                                      .colorScheme
+                                                      .onTertiaryContainer,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                );
+                              }).toList(),
+                        ),
+                      ),
+                    ],
+                  );
+                }),
+                const SizedBox(height: 32),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final themeState = ref.watch(themeProvider);
@@ -418,23 +567,45 @@ class _SettingScreenState extends ConsumerState<SettingScreen> {
 
                         Consumer(
                           builder: (context, ref, child) {
-                            final showContext = ref.watch(
-                              dictationSettingsProvider
-                                  .select((state) => state.showSubtitleContext),
-                            );
-                            return SwitchListTile(
-                              title: const Text('宽屏显示上下文'),
-                              subtitle: const Text('在视频下方显示上一句和下一句字幕（仅宽屏）'),
-                              value: showContext,
-                              secondary: const Icon(Icons.subtitles),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              onChanged: (value) {
-                                ref
-                                    .read(dictationSettingsProvider.notifier)
-                                    .toggleSubtitleContext(value);
-                              },
+                            final settings = ref.watch(dictationSettingsProvider);
+                            return Column(
+                              children: [
+                                SwitchListTile(
+                                  title: const Text('宽屏显示上下文'),
+                                  subtitle: const Text('在视频下方显示上一句和下一句字幕（仅宽屏）'),
+                                  value: settings.showSubtitleContext,
+                                  secondary: const Icon(Icons.subtitles),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  onChanged: (value) {
+                                    ref
+                                        .read(dictationSettingsProvider.notifier)
+                                        .toggleSubtitleContext(value);
+                                  },
+                                ),
+                                const Divider(),
+                                ListTile(
+                                  leading: const Icon(Icons.timer),
+                                  title: const Text('播放缓冲时间'),
+                                  subtitle: Text(
+                                    '前后延长: ${settings.subtitleTimingOffsetMs} 毫秒',
+                                  ),
+                                ),
+                                Slider(
+                                  value:
+                                      settings.subtitleTimingOffsetMs.toDouble(),
+                                  min: 0,
+                                  max: 2000,
+                                  divisions: 20,
+                                  label: '${settings.subtitleTimingOffsetMs} ms',
+                                  onChanged: (value) {
+                                    ref
+                                        .read(dictationSettingsProvider.notifier)
+                                        .setSubtitleTimingOffset(value.toInt());
+                                  },
+                                ),
+                              ],
                             );
                           },
                         ),
@@ -474,44 +645,47 @@ class _SettingScreenState extends ConsumerState<SettingScreen> {
                               ?.copyWith(fontWeight: FontWeight.w600),
                         ),
                         const SizedBox(height: 16),
-                        Text(
-                          '选择模型',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: 8),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: Theme.of(context).colorScheme.outline,
-                            ),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String>(
-                              value: _currentModel,
-                              isExpanded: true,
-                              items: AIService.supportedModels.map((
-                                String model,
-                              ) {
-                                return DropdownMenuItem<String>(
-                                  value: model,
-                                  child: Text(model),
-                                );
-                              }).toList(),
-                              onChanged: (String? newValue) async {
-                                if (newValue != null) {
-                                  await AIService().setModel(newValue);
-                                  setState(() {
-                                    _currentModel = newValue;
-                                  });
-                                }
-                              },
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('选择模型'),
+                          subtitle: Text(
+                            _getModelDisplayName(_currentModel),
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.secondary,
                             ),
                           ),
+                          trailing: const Icon(
+                            Icons.arrow_forward_ios,
+                            size: 16,
+                          ),
+                          onTap: _showModelSelectionSheet,
                         ),
-                        const SizedBox(height: 16),
+                        Builder(
+                          builder: (context) {
+                            final model = AIService.allModels.firstWhere(
+                              (m) => m.id == _currentModel,
+                              orElse: () => AIService.allModels.first,
+                            );
+
+                            if (model.thinkingCapability ==
+                                ThinkingCapability.optional) {
+                              return Column(
+                                children: [
+                                  const SizedBox(height: 16),
+                                  SwitchListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    title: const Text('不使用思考功能'),
+                                    subtitle: const Text('开启后将关闭可选模型的思考能力'),
+                                    value: !_enableThinking,
+                                    onChanged: (val) => _saveThinkingSetting(!val),
+                                  ),
+                                  const Divider(),
+                                ],
+                              );
+                            }
+                            return const SizedBox(height: 16);
+                          },
+                        ),
                         Text(
                           'NVIDIA API Key',
                           style: Theme.of(context).textTheme.bodyMedium,

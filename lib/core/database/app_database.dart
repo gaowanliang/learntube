@@ -73,12 +73,21 @@ class TranslationChats extends Table {
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
 }
 
-@DriftDatabase(tables: [Vocabularies, Medias, SubtitleTranslations, TranslationPractices, TranslationChats])
+class AppSettings extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+  TextColumn get type => text().withDefault(const Constant('string'))();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
+
+@DriftDatabase(tables: [Vocabularies, Medias, SubtitleTranslations, TranslationPractices, TranslationChats, AppSettings])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(_openConnection());
 
   @override
-  int get schemaVersion => 10; // Increment version
+  int get schemaVersion => 12; // Increment version
 
   @override
   MigrationStrategy get migration {
@@ -118,6 +127,12 @@ class AppDatabase extends _$AppDatabase {
         if (from < 10) {
           await m.addColumn(translationPractices, translationPractices.score);
           await m.addColumn(translationPractices, translationPractices.tags);
+        }
+        if (from < 11) {
+          await m.createTable(appSettings);
+        }
+        if (from < 12) {
+          await m.addColumn(appSettings, appSettings.type);
         }
       },
     );

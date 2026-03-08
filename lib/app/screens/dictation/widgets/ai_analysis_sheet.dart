@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import '../../../../services/ai_service.dart';
+import '../../../widgets/ai_response_display.dart';
 
 class AiAnalysisSheet extends StatefulWidget {
   final String text;
@@ -83,21 +84,18 @@ class _AiAnalysisSheetState extends State<AiAnalysisSheet> {
       }
 
       final stream = AIService().streamChat(fullPrompt);
-      String responseText = '';
-      String thinkingText = '';
+      String fullResponse = '';
 
       await for (final chunk in stream) {
         if (!mounted) return;
         setState(() {
           final lastMsg = _messages.last;
-          if (chunk.reasoningContent != null) {
-            thinkingText += chunk.reasoningContent!;
-            lastMsg.updatesThinking(thinkingText);
-          }
+
           if (chunk.content != null) {
-            responseText += chunk.content!;
-            lastMsg.updateContent(responseText);
+            fullResponse += chunk.content!;
           }
+
+          lastMsg.updateContent(fullResponse);
         });
         _scrollToBottom();
       }
@@ -109,12 +107,14 @@ class _AiAnalysisSheetState extends State<AiAnalysisSheet> {
       // Let's save the 'assistant' responses concatenated or just the last one.
       // For simplicity, let's just save the INITIAL analysis if it was the first run.
       if (isSystemInit) {
-        widget.onSaveAnalysis(responseText);
+        widget.onSaveAnalysis(fullResponse);
       }
     } catch (e) {
-      setState(() {
-        _messages.last.updateContent('Error: $e');
-      });
+      if (mounted) {
+        setState(() {
+          _messages.add(ChatMessage(role: 'system', content: 'Error: $e'));
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -223,44 +223,32 @@ class _AiAnalysisSheetState extends State<AiAnalysisSheet> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (msg.thinking.isNotEmpty)
-                          Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withOpacity(0.05),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(Icons.psychology, size: 12),
-                                    SizedBox(width: 4),
-                                    Text(
-                                      'Thinking...',
-                                      style: TextStyle(fontSize: 10),
-                                    ),
-                                  ],
+                        if (msg.role == 'assistant' &&
+                            msg.content.isEmpty &&
+                            !msg.isThinking)
+                          const SizedBox.shrink() // Edge case if empty msg
+                        else if (msg.role == 'user')
+                          Text(
+                            msg.content,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          )
+                        else
+                          // Assistant logic
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (msg.isThinking && msg.content.isEmpty)
+                                const AiResponseDisplay(
+                                  content: '',
+                                  isThinking: true,
+                                  placeHolderText: 'AI 正在分析...',
+                                  thinkingTitle: 'AI 深度思考中...',
+                                  showThinkingUi: false,
                                 ),
-                                Text(
-                                  msg.thinking,
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontFamily: 'monospace',
-                                  ),
-                                ),
-                              ],
-                            ),
+                              if (msg.content.isNotEmpty)
+                                AiResponseDisplay(content: msg.content),
+                            ],
                           ),
-                        MarkdownBody(
-                          data: msg.content,
-                          selectable: true,
-                          styleSheet: MarkdownStyleSheet.fromTheme(
-                            Theme.of(context),
-                          ).copyWith(p: const TextStyle(fontSize: 15)),
-                        ),
                       ],
                     ),
                   ),

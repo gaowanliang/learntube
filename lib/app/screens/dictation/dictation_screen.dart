@@ -61,9 +61,14 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
   String srtUrl = '';
 
   // AI Modes State
-  bool _isAiClozeMode = false;
+  DictationMode _dictationMode = DictationMode.normal;
+  bool _isAiGenerating = false;
   String? _currentClozeHint;
   String _aiFeedback = '';
+
+  bool get _isAiClozeMode => _dictationMode == DictationMode.aiCloze;
+  bool get _isInterpretationMode =>
+      _dictationMode == DictationMode.interpretation;
 
   @override
   void initState() {
@@ -131,21 +136,23 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
     try {
       setState(() {
         isLoading = true;
-        feedbackMessage = '正在加载缓存内容...';
+        feedbackMessage = '姝ｅ湪鍔犺浇缂撳瓨鍐呭...';
       });
 
-      // 尝试获取缓存的字幕
+      // 灏濊瘯鑾峰彇缂撳瓨鐨勫瓧骞?
       debugPrint('Attempting to load SRT from: $srtUrl');
       String? cachedSrtContent = await CacheService.getCachedSrtContent(srtUrl);
-      debugPrint('Cache hit: ${cachedSrtContent != null}, Length: ${cachedSrtContent?.length}');
+      debugPrint(
+        'Cache hit: ${cachedSrtContent != null}, Length: ${cachedSrtContent?.length}',
+      );
 
       if (cachedSrtContent != null) {
         subtitles = _parseSrt(cachedSrtContent);
         debugPrint('Loaded ${subtitles.length} subtitles from cache');
       } else {
-        // 下载并缓存字幕
+        // 涓嬭浇骞剁紦瀛樺瓧骞?
         setState(() {
-          feedbackMessage = '正在下载字幕文件...';
+          feedbackMessage = '姝ｅ湪涓嬭浇瀛楀箷鏂囦欢...';
         });
         debugPrint('Downloading SRT...');
         cachedSrtContent = await CacheService.cacheSrt(srtUrl);
@@ -153,17 +160,17 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
           subtitles = _parseSrt(cachedSrtContent);
           debugPrint('Loaded ${subtitles.length} subtitles from download');
         } else {
-             debugPrint('Failed to download/cache SRT');
+          debugPrint('Failed to download/cache SRT');
         }
       }
 
-      // 尝试获取缓存的视频
+      // 灏濊瘯鑾峰彇缂撳瓨鐨勮棰?
       String? cachedVideoPath = await CacheService.getCachedVideoPath(videoUrl);
 
       if (cachedVideoPath == null) {
-        // 在后台缓存视频
+        // 鍦ㄥ悗鍙扮紦瀛樿棰?
         setState(() {
-          feedbackMessage = '正在缓存视频文件...';
+          feedbackMessage = '姝ｅ湪缂撳瓨瑙嗛鏂囦欢...';
         });
         CacheService.cacheVideo(videoUrl);
       }
@@ -187,10 +194,10 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
       final savedIndex = progress['currentIndex'] ?? 0;
       final savedTotal = progress['totalCount'] ?? 0;
       debugPrint(
-        '⭐⭐⭐ Restoring progress: $savedIndex of $savedTotal subtitles',
+        '猸愨瓙猸?Restoring progress: $savedIndex of $savedTotal subtitles',
       );
 
-      // 验证进度是否有效
+      // 楠岃瘉杩涘害鏄惁鏈夋晥
       if (savedTotal == subtitles.length && savedIndex < subtitles.length) {
         setState(() {
           currentSubtitleIndex = savedIndex;
@@ -202,13 +209,13 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
   }
 
   Future<void> _initializePlayer() async {
-    // 尝试使用缓存的视频文件
+    // 灏濊瘯浣跨敤缂撳瓨鐨勮棰戞枃浠?
     String? cachedVideoPath = await CacheService.getCachedVideoPath(videoUrl);
     final mediaSource = cachedVideoPath ?? videoUrl;
 
     await player.open(mk.Media(mediaSource));
 
-    // 监听播放位置
+    // 鐩戝惉鎾斁浣嶇疆
     positionTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
       if (mounted && dictationState == DictationState.playing) {
         _checkSubtitleTiming();
@@ -219,19 +226,19 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
   List<SubtitleEntry> _parseSrt(String srtContent) {
     debugPrint('Parsing Subtitle content...');
     final List<SubtitleEntry> entries = [];
-    
+
     if (srtContent.isEmpty) return entries;
 
-    // 移除 BOM
+    // 绉婚櫎 BOM
     String content = srtContent;
     if (content.codeUnitAt(0) == 65279) {
       content = content.substring(1);
     }
 
-    // 统一处理不同的换行符格式
+    // 缁熶竴澶勭悊涓嶅悓鐨勬崲琛岀鏍煎紡
     final normalizedContent = content
-        .replaceAll('\r\n', '\n') // Windows格式
-        .replaceAll('\r', '\n'); // Mac格式
+        .replaceAll('\r\n', '\n') // Windows鏍煎紡
+        .replaceAll('\r', '\n'); // Mac鏍煎紡
 
     final blocks = normalizedContent.split('\n\n');
     debugPrint('Found ${blocks.length} blocks');
@@ -241,75 +248,79 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
     for (final block in blocks) {
       final lines = block.trim().split('\n');
       if (lines.isEmpty) continue;
-      
+
       // Skip WEBVTT header or metadata blocks
-      if (lines[0].trim().toUpperCase() == 'WEBVTT' || lines[0].startsWith('Kind:') || lines[0].startsWith('Language:')) {
-          continue;
+      if (lines[0].trim().toUpperCase() == 'WEBVTT' ||
+          lines[0].startsWith('Kind:') ||
+          lines[0].startsWith('Language:')) {
+        continue;
       }
 
       String timeLine = '';
       String text = '';
       int? index;
-      
+
       // Regex for timestamp line (00:00:00.000 --> 00:00:00.000)
       // Supports . and , for milliseconds
-      final timeRegex = RegExp(r'(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{3})');
+      final timeRegex = RegExp(
+        r'(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{3})',
+      );
 
       if (timeRegex.hasMatch(lines[0])) {
-          // Case: Time \n Text (VTT without index)
-          timeLine = lines[0];
-          text = lines.sublist(1).join('\n').trim();
-          index = indexCounter++;
+        // Case: Time \n Text (VTT without index)
+        timeLine = lines[0];
+        text = lines.sublist(1).join('\n').trim();
+        index = indexCounter++;
       } else if (lines.length >= 2 && timeRegex.hasMatch(lines[1])) {
-          // Case: Index \n Time \n Text (SRT Standard)
-          index = int.tryParse(lines[0].trim()) ?? indexCounter++;
-          timeLine = lines[1];
-          text = lines.sublist(2).join('\n').trim();
+        // Case: Index \n Time \n Text (SRT Standard)
+        index = int.tryParse(lines[0].trim()) ?? indexCounter++;
+        timeLine = lines[1];
+        text = lines.sublist(2).join('\n').trim();
       } else {
-          // Fallback search for timeline
-           bool found = false;
-          for(int i=0; i<lines.length; i++) {
-              if (timeRegex.hasMatch(lines[i])) {
-                  timeLine = lines[i];
-                  text = lines.sublist(i+1).join('\n').trim();
-                  index = indexCounter++;
-                  found = true;
-                  break;
-              }
+        // Fallback search for timeline
+        bool found = false;
+        for (int i = 0; i < lines.length; i++) {
+          if (timeRegex.hasMatch(lines[i])) {
+            timeLine = lines[i];
+            text = lines.sublist(i + 1).join('\n').trim();
+            index = indexCounter++;
+            found = true;
+            break;
           }
-          if (!found) {
-            debugPrint('Skipping non-subtitle block start with: ${lines[0]}');
-            continue;
-          }
+        }
+        if (!found) {
+          debugPrint('Skipping non-subtitle block start with: ${lines[0]}');
+          continue;
+        }
       }
 
       final timeMatch = timeRegex.firstMatch(timeLine);
-      
-      if (timeMatch != null) {
-          final startTime = Duration(
-            hours: int.parse(timeMatch.group(1)!),
-            minutes: int.parse(timeMatch.group(2)!),
-            seconds: int.parse(timeMatch.group(3)!),
-            milliseconds: int.parse(timeMatch.group(4)!),
-          );
-          final endTime = Duration(
-            hours: int.parse(timeMatch.group(5)!),
-            minutes: int.parse(timeMatch.group(6)!),
-            seconds: int.parse(timeMatch.group(7)!),
-            milliseconds: int.parse(timeMatch.group(8)!),
-          );
 
-          entries.add(
-            SubtitleEntry(
-              index: index ?? 0,
-              startTime: startTime,
-              endTime: endTime,
-              text: text,
-            ),
-          );
-        } else {
-             debugPrint('Failed to parse timeline match locally: $timeLine');
-        }
+      if (timeMatch != null) {
+        final startTime = Duration(
+          hours: int.parse(timeMatch.group(1)!),
+          minutes: int.parse(timeMatch.group(2)!),
+          seconds: int.parse(timeMatch.group(3)!),
+          milliseconds: int.parse(timeMatch.group(4)!),
+        );
+        final endTime = Duration(
+          hours: int.parse(timeMatch.group(5)!),
+          minutes: int.parse(timeMatch.group(6)!),
+          seconds: int.parse(timeMatch.group(7)!),
+          milliseconds: int.parse(timeMatch.group(8)!),
+        );
+
+        entries.add(
+          SubtitleEntry(
+            index: index ?? 0,
+            startTime: startTime,
+            endTime: endTime,
+            text: text,
+          ),
+        );
+      } else {
+        debugPrint('Failed to parse timeline match locally: $timeLine');
+      }
     }
     debugPrint('Parsed ${entries.length} valid entries');
     return entries;
@@ -328,11 +339,13 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
       if (firstRun && currentSubtitleIndex != 0) {
         await player.pause();
         debugPrint('Paused player on first run');
+        final offset = ref
+            .read(dictationSettingsProvider)
+            .subtitleTimingOffsetMs;
         final bufferedStartTime = Duration(
-          milliseconds: (currentSubtitle.startTime.inMilliseconds - 500).clamp(
-            0,
-            currentSubtitle.startTime.inMilliseconds,
-          ),
+          milliseconds: (currentSubtitle.startTime.inMilliseconds - offset)
+              .clamp(0, currentSubtitle.startTime.inMilliseconds)
+              .toInt(),
         );
         await player.seek(bufferedStartTime);
         await player.play();
@@ -341,9 +354,10 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
         if (!mounted) return;
       }
 
-      // 增加500毫秒缓冲时间
+      // 澧炲姞 offset 缂撳啿鏃堕棿
+      final offset = ref.read(dictationSettingsProvider).subtitleTimingOffsetMs;
       final bufferedEndTime =
-          currentSubtitle.endTime + const Duration(milliseconds: 500);
+          currentSubtitle.endTime + Duration(milliseconds: offset);
 
       if (position >= bufferedEndTime) {
         // Pause video and enter waiting state
@@ -364,7 +378,8 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
     if (!_isAiClozeMode || subtitles.isEmpty) return;
 
     setState(() {
-      _currentClozeHint = 'AI 正在生成挖空提示...';
+      _currentClozeHint = 'AI 姝ｅ湪鐢熸垚鎸栫┖鎻愮ず...';
+      _isAiGenerating = true;
     });
 
     final currentText = subtitles[currentSubtitleIndex].text;
@@ -379,27 +394,42 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
         });
       }
     } catch (e) {
-      if (mounted) setState(() => _currentClozeHint = 'AI 提示生成失败: $e');
+      if (mounted) setState(() => _currentClozeHint = 'AI 鎻愮ず鐢熸垚澶辫触: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isAiGenerating = false;
+        });
+      }
     }
   }
 
-  void _startDictationMode() {
-    // Start dictation - replay audio maybe? Or just focus input.
-    // User requirement: "Cover sentence or click button below to dictate"
-    // Assuming this moves to 'Dictating' state where input is available.
+  void _onModeChanged(DictationMode mode) {
+    if (_dictationMode == mode) return;
+    setState(() {
+      _dictationMode = mode;
+      _currentClozeHint = null;
+      _aiFeedback = '';
+      dictationController.clear();
+    });
+  }
 
-    // Let's also replay the audio for convenience when starting dictation
-    _replayCurrentSubtitleForDictation();
+  void _startDictationMode() {
+    if (!_isInterpretationMode) {
+      _replayCurrentSubtitleForDictation();
+    }
 
     setState(() {
       dictationState = DictationState.dictating;
-      feedbackMessage = _isAiClozeMode ? '请填空听写 (点击刷新图标可重新挖空)' : '正在听写...';
+      feedbackMessage = _isInterpretationMode
+          ? '请根据刚才听到的内容，写出中文或英文释义'
+          : _isAiClozeMode
+          ? '请填空听写 (点击刷新图标可重新挖空)'
+          : '正在听写...';
       feedbackType = FeedbackType.dictating;
-      _aiFeedback = ''; // Clear old feedback
+      _aiFeedback = '';
     });
 
-    // Only fetch if empty or user explicitly requests (we'll handle explicit request via UI button)
-    // But on start, if it is cloze mode and empty, fetch it.
     if (_isAiClozeMode &&
         (_currentClozeHint == null || _currentClozeHint!.startsWith('AI'))) {
       _fetchClozeHint();
@@ -409,10 +439,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
   void _checkDictation() async {
     if (subtitles.isEmpty || currentSubtitleIndex >= subtitles.length) return;
 
-    final currentSubtitle = subtitles[currentSubtitleIndex];
     final userInput = _normalizeText(dictationController.text);
-    final correctText = _normalizeText(currentSubtitle.text);
-
     if (userInput.isEmpty) {
       setState(() {
         feedbackMessage = '内容不能为空';
@@ -421,15 +448,17 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
       return;
     }
 
-    final similarity = _calculateSimilarity(userInput, correctText);
+    if (_isInterpretationMode) {
+      await _evaluateInterpretationAnswer();
+      return;
+    }
 
-    // In AI Eval mode, we might want to tolerate lower similarity if AI approves,
-    // but for now let's keep the hard check and use AI for feedback on failure
-    // or nuance on success.
-    bool isCorrect = similarity > 0.90;
+    final currentSubtitle = subtitles[currentSubtitleIndex];
+    final correctText = _normalizeText(currentSubtitle.text);
+    final similarity = _calculateSimilarity(userInput, correctText);
+    final isCorrect = similarity > 0.90;
 
     if (isCorrect) {
-      // Slightly more lenient
       EasyLoading.showToast(
         '正确！',
         duration: const Duration(milliseconds: 1500),
@@ -439,24 +468,101 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
 
       setState(() {
         dictationState = DictationState.reviewing;
-        feedbackMessage = '回答正确！点击单词加入生词本';
+        feedbackMessage = '回答正确！点击单词可加入生词本';
         feedbackType = FeedbackType.success;
-        // _aiFeedback = '完美！'; // Don't auto-feedback, let user ask if they want
       });
 
-      // Save progress
       _saveProgress();
-    } else {
+      return;
+    }
+
+    setState(() {
+      feedbackMessage = '不太准确，可以点击 "AI评价" 获取分析';
+      feedbackType = FeedbackType.error;
+    });
+  }
+
+  Future<void> _evaluateInterpretationAnswer() async {
+    if (subtitles.isEmpty || currentSubtitleIndex >= subtitles.length) return;
+    final userAnswer = dictationController.text.trim();
+    if (userAnswer.isEmpty) {
       setState(() {
-        feedbackMessage = '不太准确，可以点击"AI评价"获取分析';
+        feedbackMessage = '请先输入释义答案';
         feedbackType = FeedbackType.error;
       });
+      return;
+    }
 
-      // No auto trigger anymore, user clicks button
+    setState(() {
+      _aiFeedback = 'AI 思考中...';
+      feedbackMessage = 'AI 正在评分释义...';
+      feedbackType = FeedbackType.info;
+    });
+
+    final original = subtitles[currentSubtitleIndex].text;
+
+    try {
+      final evaluation = await AIService().evaluateInterpretation(
+        originalSentence: original,
+        learnerAnswer: userAnswer,
+      );
+
+      if (!mounted) return;
+
+      final score = evaluation.score;
+      setState(() {
+        dictationState = DictationState.reviewing;
+        _aiFeedback = _buildInterpretationFeedback(evaluation);
+        feedbackMessage = score >= 85
+            ? '释义准确度很高，继续保持！'
+            : score >= 60
+            ? '基本表达到位，注意细节。'
+            : '释义偏差较大，建议对照参考答案复习。';
+        feedbackType = score >= 85
+            ? FeedbackType.success
+            : score >= 60
+            ? FeedbackType.info
+            : FeedbackType.error;
+      });
+
+      _saveProgress();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _aiFeedback = 'AI 评分失败，请稍后重试。';
+        feedbackMessage = '释义评分失败';
+        feedbackType = FeedbackType.error;
+      });
     }
   }
 
+  String _buildInterpretationFeedback(InterpretationEvaluation evaluation) {
+    final verdict = evaluation.verdict.isEmpty ? '已完成评分' : evaluation.verdict;
+    final feedback = evaluation.feedback.isEmpty
+        ? '请根据参考释义复盘语义完整度。'
+        : evaluation.feedback;
+    final refZh = evaluation.referenceChinese.isEmpty
+        ? '（未返回）'
+        : evaluation.referenceChinese;
+    final refEn = evaluation.referenceEnglish.isEmpty
+        ? '（未返回）'
+        : evaluation.referenceEnglish;
+
+    return '''
+### 释义评分：${evaluation.score}/100
+- 结论：$verdict
+- 点评：$feedback
+- 参考中文：$refZh
+- 参考英文：$refEn
+''';
+  }
+
   Future<void> _triggerAiEvaluation() async {
+    if (_isInterpretationMode) {
+      await _evaluateInterpretationAnswer();
+      return;
+    }
+
     setState(() {
       _aiFeedback = 'AI 思考中...';
     });
@@ -482,13 +588,15 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
   void _showAnswer() {
     setState(() {
       dictationState = DictationState.reviewing;
-      feedbackMessage = '点击单词可以加入生词本';
+      feedbackMessage = _isInterpretationMode
+          ? '已展示原句，可对照你的释义进行复盘'
+          : '点击单词可以加入生词本';
       feedbackType = FeedbackType.info;
     });
   }
 
   Future<void> _addWordToVocabulary(String word) async {
-    // 移除标点符号 (保留字母、数字、汉字、连字符和空格)
+    // 绉婚櫎鏍囩偣绗﹀彿 (淇濈暀瀛楁瘝銆佹暟瀛椼€佹眽瀛椼€佽繛瀛楃鍜岀┖鏍?
     final cleanedWord = word.replaceAll(RegExp(r'[^\w\u4e00-\u9fa5\-\s]'), '');
 
     if (cleanedWord.trim().isEmpty) return;
@@ -518,7 +626,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
 
     if (mounted) {
       EasyLoading.showToast(
-        '已添加: $cleanedWord',
+        '宸叉坊鍔? $cleanedWord',
         duration: const Duration(milliseconds: 800),
         maskType: EasyLoadingMaskType.none,
         toastPosition: EasyLoadingToastPosition.center,
@@ -621,11 +729,11 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
 
   void _showTranslation() async {
     if (subtitles.isEmpty || currentSubtitleIndex >= subtitles.length) {
-      EasyLoading.showError('没有可翻译的内容');
+      EasyLoading.showError('娌℃湁鍙炕璇戠殑鍐呭');
       return;
     }
 
-    EasyLoading.show(status: '加载中...');
+    EasyLoading.show(status: '鍔犺浇涓?..');
 
     try {
       final currentSub = subtitles[currentSubtitleIndex];
@@ -675,14 +783,14 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
       }
     } catch (e) {
       EasyLoading.dismiss();
-      EasyLoading.showError('加载失败: $e');
+      EasyLoading.showError('鍔犺浇澶辫触: $e');
     }
   }
 
   void _showAiAnalysis() async {
     if (subtitles.isEmpty || currentSubtitleIndex >= subtitles.length) return;
 
-    EasyLoading.show(status: '加载中...');
+    EasyLoading.show(status: '鍔犺浇涓?..');
 
     try {
       final currentSub = subtitles[currentSubtitleIndex];
@@ -730,7 +838,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
       }
     } catch (e) {
       EasyLoading.dismiss();
-      EasyLoading.showError('加载失败: $e');
+      EasyLoading.showError('鍔犺浇澶辫触: $e');
     }
   }
 
@@ -738,8 +846,8 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
     return text
         .trim()
         .toLowerCase()
-        .replaceAll(RegExp(r'[^\w\s\u4e00-\u9fa5]'), '') // 移除标点符号
-        .replaceAll(RegExp(r'\s+'), ' '); // 统一空格
+        .replaceAll(RegExp(r'[^\w\s\u4e00-\u9fa5]'), '') // 绉婚櫎鏍囩偣绗﹀彿
+        .replaceAll(RegExp(r'\s+'), ' '); // 缁熶竴绌烘牸
   }
 
   double _calculateSimilarity(String a, String b) {
@@ -784,7 +892,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
 
   void _playPreviousSubtitle() async {
     if (currentSubtitleIndex <= 0) {
-      EasyLoading.showToast('已经是第一句了');
+      EasyLoading.showToast('宸茬粡鏄涓€鍙ヤ簡');
       return;
     }
 
@@ -807,7 +915,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
   void _playNextSubtitle() async {
     if (currentSubtitleIndex + 1 >= subtitles.length) {
       setState(() {
-        feedbackMessage = '恭喜！所有听写已完成';
+        feedbackMessage = '鎭枩锛佹墍鏈夊惉鍐欏凡瀹屾垚';
         feedbackType = FeedbackType.info;
         dictationState = DictationState.waiting; // Or finished state
         _currentClozeHint = null;
@@ -829,12 +937,12 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
     _segmentPlaySubscription?.cancel();
 
     final nextSubtitle = subtitles[currentSubtitleIndex];
-    // 提前500毫秒开始播放
+    // 鎻愬墠 offset 寮€濮嬫挱鏀?
+    final offset = ref.read(dictationSettingsProvider).subtitleTimingOffsetMs;
     final bufferedStartTime = Duration(
-      milliseconds: (nextSubtitle.startTime.inMilliseconds - 500).clamp(
-        0,
-        nextSubtitle.startTime.inMilliseconds,
-      ),
+      milliseconds: (nextSubtitle.startTime.inMilliseconds - offset)
+          .clamp(0, nextSubtitle.startTime.inMilliseconds)
+          .toInt(),
     );
 
     if (!mounted) return;
@@ -850,14 +958,13 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
   Future<void> _playSegment(SubtitleEntry subtitle) async {
     _segmentPlaySubscription?.cancel();
 
+    final offset = ref.read(dictationSettingsProvider).subtitleTimingOffsetMs;
     final bufferedStartTime = Duration(
-      milliseconds: (subtitle.startTime.inMilliseconds - 500).clamp(
-        0,
-        subtitle.startTime.inMilliseconds,
-      ),
+      milliseconds: (subtitle.startTime.inMilliseconds - offset)
+          .clamp(0, subtitle.startTime.inMilliseconds)
+          .toInt(),
     );
-    final bufferedEndTime =
-        subtitle.endTime + const Duration(milliseconds: 500);
+    final bufferedEndTime = subtitle.endTime + Duration(milliseconds: offset);
 
     if (!mounted) return;
     try {
@@ -1054,7 +1161,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
                           Container(
                             constraints: BoxConstraints(
                               maxWidth: 1200,
-                              // 限制视频高度，留出空间给字幕，避免溢出
+                              // 闄愬埗瑙嗛楂樺害锛岀暀鍑虹┖闂寸粰瀛楀箷锛岄伩鍏嶆孩鍑?
                               maxHeight: showSubtitleContext
                                   ? constraints.maxHeight * 0.6
                                   : constraints.maxHeight - 32,
@@ -1160,8 +1267,8 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
               children: [
                 Expanded(
                   child: DictationModeSelector(
-                    isAiClozeMode: _isAiClozeMode,
-                    onModeChanged: (v) => setState(() => _isAiClozeMode = v),
+                    mode: _dictationMode,
+                    onModeChanged: _onModeChanged,
                   ),
                 ),
                 if (subtitles.isNotEmpty) ...[
@@ -1176,7 +1283,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
                       );
                     },
                     icon: const Icon(Icons.translate),
-                    tooltip: '翻译练习',
+                    tooltip: '缈昏瘧缁冧範',
                     visualDensity: VisualDensity.compact,
                     style: IconButton.styleFrom(
                       foregroundColor: Theme.of(context).colorScheme.primary,
@@ -1188,7 +1295,7 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
                   IconButton(
                     onPressed: _showSubtitleListModal,
                     icon: const Icon(Icons.format_list_bulleted_rounded),
-                    tooltip: '字幕列表',
+                    tooltip: '瀛楀箷鍒楄〃',
                     visualDensity: VisualDensity.compact,
                     style: IconButton.styleFrom(
                       foregroundColor: Theme.of(context).colorScheme.primary,
@@ -1202,9 +1309,18 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
             if (_isAiClozeMode && _currentClozeHint != null)
               ClozeHintCard(
                 hintText: _currentClozeHint!,
+                isGenerating: _isAiGenerating,
                 onRefresh: _fetchClozeHint,
                 onFill: () => setState(
-                  () => dictationController.text = _currentClozeHint!,
+                  () => dictationController.text = _currentClozeHint!
+                      .replaceAll(
+                        RegExp(
+                          r'<think>[\s\S]*?</think>',
+                          caseSensitive: false,
+                        ),
+                        '',
+                      )
+                      .trim(),
                 ),
               ),
 
@@ -1226,6 +1342,9 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
               DictationInputField(
                 controller: dictationController,
                 isEnabled: isInputEnabled,
+                hintText: _isInterpretationMode
+                    ? '请写出你理解的意思（中文或英文均可）'
+                    : '在这里输入听到的内容...',
                 onSubmitted: isInputEnabled ? _checkDictation : null,
               ),
 
@@ -1242,6 +1361,10 @@ class _DictationScreenState extends ConsumerState<DictationScreen>
               onTranslate: () => _openTranslateSheet(currentText),
               onAnalyze: _showAiAnalysis,
               onEvaluate: _triggerAiEvaluation,
+              allowReplay: !_isInterpretationMode,
+              startButtonLabel: _isInterpretationMode ? '开始释义作答' : '开始听写',
+              checkButtonLabel: _isInterpretationMode ? '提交释义' : '检查',
+              evaluateTooltip: _isInterpretationMode ? 'AI 释义评分' : 'AI 评价',
             ),
 
             const SizedBox(height: 50),

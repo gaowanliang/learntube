@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import '../../../core/utils/responsive.dart';
+import '../../widgets/ai_response_display.dart';
 import 'models/subtitle_entry.dart';
 import '../../../services/ai_service.dart';
 import '../../../services/translation_service.dart';
@@ -161,7 +162,13 @@ Sentence: ${_currentSubtitle.text}
               "You are a professional translator. Output clean text without markdown.",
         )) {
           if (chunk.content != null) {
+            debugPrint('API Chunk: "${chunk.content}"');
             fullResponse += chunk.content!;
+            if (mounted) {
+              setState(() {
+                _questionText = fullResponse;
+              });
+            }
           }
         }
       } catch (e) {
@@ -197,7 +204,8 @@ Sentence: ${_currentSubtitle.text}
 
     // 1. Get Score and Tags independently
     try {
-      final scoringPrompt = """
+      final scoringPrompt =
+          """
 I am practicing translation (${_mode == TranslationMode.zhToEn ? 'Chinese to English' : 'English to Chinese'}).
 Original: "${_currentSubtitle.text}"
 My Translation: "${_answerController.text}"
@@ -217,8 +225,11 @@ Output JSON ONLY. No markdown.
       }
 
       // Try to clean potential JSON markdown wrappers
-      scoringResponse = scoringResponse.replaceAll('```json', '').replaceAll('```', '').trim();
-      
+      scoringResponse = scoringResponse
+          .replaceAll('```json', '')
+          .replaceAll('```', '')
+          .trim();
+
       final Map<String, dynamic> jsonScore = jsonDecode(scoringResponse);
       setState(() {
         _currentScore = jsonScore['score'];
@@ -308,7 +319,7 @@ Please evaluate my translation.
       } catch (e) {
         debugPrint('Failed to save practice: $e');
       }
-      
+
       setState(() {
         _isLoading = false;
         _isChatLoading = false;
@@ -361,18 +372,18 @@ Please evaluate my translation.
         try {
           // Save User Message
           await TranslationService().addChatMessage(
-              _currentPracticeId!,
-              'user',
-              text
+            _currentPracticeId!,
+            'user',
+            text,
           );
           // Save Assistant Message
           await TranslationService().addChatMessage(
-              _currentPracticeId!,
-              'assistant',
-              response
+            _currentPracticeId!,
+            'assistant',
+            response,
           );
         } catch (e) {
-           debugPrint('Failed to save chat messages: $e');
+          debugPrint('Failed to save chat messages: $e');
         }
       }
 
@@ -408,7 +419,8 @@ Please evaluate my translation.
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                    builder: (_) => const TranslationHistoryScreen()),
+                  builder: (_) => const TranslationHistoryScreen(),
+                ),
               );
             },
           ),
@@ -529,10 +541,11 @@ Please evaluate my translation.
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                  _mode == TranslationMode.zhToEn
-                      ? Icons.language
-                      : Icons.translate,
-                  size: 18),
+                _mode == TranslationMode.zhToEn
+                    ? Icons.language
+                    : Icons.translate,
+                size: 18,
+              ),
               const SizedBox(width: 8),
               Text(
                 _mode == TranslationMode.zhToEn ? '汉译英' : '英译汉',
@@ -609,19 +622,30 @@ Please evaluate my translation.
               ),
             ),
             const SizedBox(height: 24),
-            if (_isLoading && _questionText == null)
-              const SizedBox(
-                height: 60,
-                child: Center(child: CircularProgressIndicator()),
+            if (_mode == TranslationMode.enToZh)
+              Text(
+                _questionText ?? "",
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                  height: 1.4,
+                  fontWeight: FontWeight.w500,
+                ),
+                textAlign: TextAlign.center,
               )
             else
-              Text(
-                _questionText ?? "生成题目中...",
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      height: 1.4,
-                      fontWeight: FontWeight.w500,
+              AiResponseDisplay(
+                content: _questionText ?? '',
+                isThinking: _isLoading,
+                placeHolderText: '正在等待 API 响应...',
+                thinkingTitle: 'AI 深度思考中...',
+                showThinkingUi: false,
+                styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
+                    .copyWith(
+                      p: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      textAlign: WrapAlignment.center,
                     ),
-                textAlign: TextAlign.center,
               ),
           ],
         ),
@@ -732,7 +756,8 @@ Please evaluate my translation.
                 color: Theme.of(context).colorScheme.surface,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(
-                    color: Theme.of(context).colorScheme.outlineVariant),
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
               ),
               child: Row(
                 children: [
@@ -742,8 +767,8 @@ Please evaluate my translation.
                       color: _currentScore! >= 8
                           ? Colors.green.withOpacity(0.1)
                           : _currentScore! >= 6
-                              ? Colors.orange.withOpacity(0.1)
-                              : Colors.red.withOpacity(0.1),
+                          ? Colors.orange.withOpacity(0.1)
+                          : Colors.red.withOpacity(0.1),
                       shape: BoxShape.circle,
                     ),
                     child: Text(
@@ -754,8 +779,8 @@ Please evaluate my translation.
                         color: _currentScore! >= 8
                             ? Colors.green
                             : _currentScore! >= 6
-                                ? Colors.orange
-                                : Colors.red,
+                            ? Colors.orange
+                            : Colors.red,
                       ),
                     ),
                   ),
@@ -779,8 +804,9 @@ Please evaluate my translation.
                                 ),
                                 visualDensity: VisualDensity.compact,
                                 padding: EdgeInsets.zero,
-                                labelPadding:
-                                    const EdgeInsets.symmetric(horizontal: 8),
+                                labelPadding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
                               );
                             }).toList(),
                           ),
@@ -831,17 +857,8 @@ Please evaluate my translation.
                       ),
                     )
                   else
-                    MarkdownBody(
-                      data: msg['content']!,
-                      selectable: true,
-                      styleSheet:
-                          MarkdownStyleSheet.fromTheme(
-                            Theme.of(context),
-                          ).copyWith(
-                            p: Theme.of(
-                              context,
-                            ).textTheme.bodyMedium?.copyWith(height: 1.6),
-                          ),
+                    AiResponseDisplay(
+                      content: msg['content']!,
                     ),
                 ],
               ),

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_easyloading/flutter_easyloading.dart';
 import '../../../../services/ai_service.dart';
+import '../../../widgets/ai_response_display.dart';
 
 class TranslationSheet extends StatefulWidget {
   final String text;
@@ -19,8 +19,7 @@ class TranslationSheet extends StatefulWidget {
 }
 
 class _TranslationSheetState extends State<TranslationSheet> {
-  String _thinking = '';
-  String _translation = '';
+  String _fullContent = ''; // Now stores both thought and content combined
   bool _isLoading = true;
   String? _error;
 
@@ -29,7 +28,7 @@ class _TranslationSheetState extends State<TranslationSheet> {
     super.initState();
     if (widget.initialTranslation != null &&
         widget.initialTranslation!.isNotEmpty) {
-      _translation = widget.initialTranslation!;
+      _fullContent = widget.initialTranslation!;
       _isLoading = false;
     } else {
       _startTranslation();
@@ -43,25 +42,26 @@ class _TranslationSheetState extends State<TranslationSheet> {
       setState(() {
         _isLoading = true;
         _error = null;
-        _thinking = '';
-        _translation = '';
+        _fullContent = '';
       });
 
       await for (final chunk in stream) {
         if (!mounted) return;
         setState(() {
           _isLoading = false;
-          if (chunk.reasoningContent != null) {
-            _thinking += chunk.reasoningContent!;
-          }
           if (chunk.content != null) {
-            _translation += chunk.content!;
+            _fullContent += chunk.content!;
           }
         });
       }
 
-      if (mounted && widget.onSave != null && _translation.isNotEmpty) {
-        widget.onSave!(_translation);
+      // Extract final translation for saving (removing think tags)
+      if (mounted && widget.onSave != null && _fullContent.isNotEmpty) {
+        String finalTranslation = _fullContent;
+        if (_fullContent.contains('</think>')) {
+          finalTranslation = _fullContent.split('</think>').last.trim();
+        }
+        widget.onSave!(finalTranslation);
       }
     } catch (e) {
       if (mounted) {
@@ -123,9 +123,6 @@ class _TranslationSheetState extends State<TranslationSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (_isLoading && _thinking.isEmpty && _translation.isEmpty)
-                    const Center(child: CircularProgressIndicator()),
-
                   if (_error != null)
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -134,71 +131,17 @@ class _TranslationSheetState extends State<TranslationSheet> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        '翻译失败: $_error\n请检查设置中的 Key 是否正确。',
+                        '翻译失败: $_error',
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.onErrorContainer,
                         ),
                       ),
-                    ),
-
-                  if (_thinking.isNotEmpty) ...[
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Theme.of(
-                          context,
-                        ).colorScheme.surfaceContainerHighest.withOpacity(0.5),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: Theme.of(context).colorScheme.outlineVariant,
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.psychology,
-                                size: 16,
-                                color: Theme.of(context).colorScheme.tertiary,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                '思考过程',
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.tertiary,
-                                    ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _thinking,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: Theme.of(
-                                    context,
-                                  ).colorScheme.onSurfaceVariant,
-                                  fontFamily: 'monospace',
-                                ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-
-                  if (_translation.isNotEmpty)
-                    Text(
-                      _translation,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                        fontWeight: FontWeight.w500,
-                        height: 1.6,
-                      ),
+                    )
+                  else
+                    AiResponseDisplay(
+                      content: _fullContent,
+                      isThinking: _isLoading && _fullContent.isEmpty,
+                      placeHolderText: 'AI 正在翻译...',
                     ),
                 ],
               ),

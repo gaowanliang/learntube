@@ -1,11 +1,6 @@
 import 'package:flutter/material.dart';
 
-enum DictationState {
-  playing,
-  waiting, // Sentence covered
-  dictating, // Input active
-  reviewing, // Sentence shown
-}
+enum DictationState { playing, waiting, dictating, reviewing }
 
 class ControlPanel extends StatelessWidget {
   final DictationState state;
@@ -15,9 +10,13 @@ class ControlPanel extends StatelessWidget {
   final VoidCallback onNext;
   final VoidCallback onReplay;
   final VoidCallback onTranslate;
-  final VoidCallback onAnalyze; // For deep analysis (Explain sentence)
-  final VoidCallback onEvaluate; // For evaluation (Check My Answer)
+  final VoidCallback onAnalyze;
+  final VoidCallback onEvaluate;
   final VoidCallback? onPrevious;
+  final bool allowReplay;
+  final String startButtonLabel;
+  final String checkButtonLabel;
+  final String evaluateTooltip;
 
   const ControlPanel({
     super.key,
@@ -31,6 +30,10 @@ class ControlPanel extends StatelessWidget {
     required this.onAnalyze,
     required this.onEvaluate,
     required this.onPrevious,
+    this.allowReplay = true,
+    this.startButtonLabel = '开始听写',
+    this.checkButtonLabel = '检查',
+    this.evaluateTooltip = 'AI 评价',
   });
 
   @override
@@ -43,7 +46,7 @@ class ControlPanel extends StatelessWidget {
             child: FilledButton.icon(
               onPressed: onStartDictation,
               icon: const Icon(Icons.mic),
-              label: const Text('开始听写'),
+              label: Text(startButtonLabel),
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),
               ),
@@ -53,11 +56,17 @@ class ControlPanel extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              TextButton.icon(
-                onPressed: onReplay,
-                icon: const Icon(Icons.replay, size: 16),
-                label: const Text('再听一遍'), // Changed text
-              ),
+              if (allowReplay)
+                TextButton.icon(
+                  onPressed: onReplay,
+                  icon: const Icon(Icons.replay, size: 16),
+                  label: const Text('再听一遍'),
+                )
+              else
+                Text(
+                  '释义模式：每句只听一遍',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               Row(
                 children: [
                   IconButton(
@@ -75,21 +84,21 @@ class ControlPanel extends StatelessWidget {
             ],
           ),
         ],
-
         if (state == DictationState.dictating) ...[
           Row(
             children: [
-              IconButton.filledTonal(
-                onPressed: onReplay,
-                icon: const Icon(Icons.replay),
-                tooltip: '重听',
-              ),
-              const SizedBox(width: 8),
-              // AI Evaluate Button (Level with Check)
+              if (allowReplay) ...[
+                IconButton.filledTonal(
+                  onPressed: onReplay,
+                  icon: const Icon(Icons.replay),
+                  tooltip: '重听',
+                ),
+                const SizedBox(width: 8),
+              ],
               IconButton.filledTonal(
                 onPressed: onEvaluate,
                 icon: const Icon(Icons.psychology),
-                tooltip: 'AI 评价',
+                tooltip: evaluateTooltip,
                 style: IconButton.styleFrom(
                   backgroundColor: Theme.of(
                     context,
@@ -100,7 +109,6 @@ class ControlPanel extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              // AI Analyze Button
               IconButton.filledTonal(
                 onPressed: onAnalyze,
                 icon: const Icon(Icons.auto_awesome),
@@ -116,7 +124,7 @@ class ControlPanel extends StatelessWidget {
                 child: FilledButton.icon(
                   onPressed: onCheckAnswer,
                   icon: const Icon(Icons.check),
-                  label: const Text('检查'),
+                  label: Text(checkButtonLabel),
                   style: FilledButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 16),
                   ),
@@ -124,28 +132,19 @@ class ControlPanel extends StatelessWidget {
               ),
             ],
           ),
-          // const SizedBox(height: 8),
-          // SizedBox(
-          //   width: double.infinity,
-          //   child: TextButton.icon(
-          //         onPressed: onShowAnswer,
-          //         icon: const Icon(Icons.visibility),
-          //         label: const Text('直接看答案'),
-          //   ),
-          // ),
         ],
-
         if (state == DictationState.reviewing) ...[
           _buildNavButtons(),
           const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
-              TextButton.icon(
-                onPressed: onReplay,
-                icon: const Icon(Icons.replay, size: 16),
-                label: const Text('再听一遍'),
-              ),
+              if (allowReplay)
+                TextButton.icon(
+                  onPressed: onReplay,
+                  icon: const Icon(Icons.replay, size: 16),
+                  label: const Text('再听一遍'),
+                ),
               TextButton.icon(
                 onPressed: onTranslate,
                 icon: const Icon(Icons.translate, size: 16),
@@ -163,7 +162,6 @@ class ControlPanel extends StatelessWidget {
     );
   }
 
-  // Helper for Nav buttons because structure changed
   Widget _buildNavButtons() {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,

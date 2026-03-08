@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
+enum DictationMode { normal, aiCloze, interpretation }
+
 class DictationModeSelector extends StatelessWidget {
-  final bool isAiClozeMode;
-  final ValueChanged<bool> onModeChanged;
+  final DictationMode mode;
+  final ValueChanged<DictationMode> onModeChanged;
 
   const DictationModeSelector({
     super.key,
-    required this.isAiClozeMode,
+    required this.mode,
     required this.onModeChanged,
   });
 
@@ -17,18 +19,26 @@ class DictationModeSelector extends StatelessWidget {
       child: Row(
         children: [
           ChoiceChip(
-            label: const Text('普通模式'),
-            selected: !isAiClozeMode,
+            label: const Text('普通听写'),
+            selected: mode == DictationMode.normal,
             onSelected: (v) {
-              if (v) onModeChanged(false);
+              if (v) onModeChanged(DictationMode.normal);
             },
           ),
           const SizedBox(width: 8),
           ChoiceChip(
             label: const Text('AI 挖空模式'),
-            selected: isAiClozeMode,
+            selected: mode == DictationMode.aiCloze,
             onSelected: (v) {
-              if (v) onModeChanged(true);
+              if (v) onModeChanged(DictationMode.aiCloze);
+            },
+          ),
+          const SizedBox(width: 8),
+          ChoiceChip(
+            label: const Text('释义作答'),
+            selected: mode == DictationMode.interpretation,
+            onSelected: (v) {
+              if (v) onModeChanged(DictationMode.interpretation);
             },
           ),
         ],
